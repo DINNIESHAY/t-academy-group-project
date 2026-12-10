@@ -5,10 +5,10 @@ workspace "StudyHelper" {
         studyHelper = softwareSystem "StudyHelper" "Веб-приложение для планирования подготовки и работы с учебными материалами" {
             frontend = container "Frontend" "Интерфейс для клиентов" "React 18+"
             backend = container "Backend" "Валидирует, обрабатывает бизнес-логику, управляет данными" "Java 17+, Spring Boot 3.x.x" {
-                auth = component "Модуль аутентификации и контроля доступа" "Регистрирует пользователей, выполняет вход, выдаёт JWT и проверяет доступ к защищённым маршрутам" "Spring MVC, Spring Security, Spring Data JPA"
+                auth = component "Модуль аутентификации и контроля доступа" "Регистрирует пользователей, выдаёт JWT при входе, проверяет доступ к защищённым маршрутам и обрабатывает сброс пароля" "Spring MVC, Spring Security, Spring Data JPA"
                 exams = component "Модуль экзаменов" "Управляет экзаменами учащегося, их названиями и датами" "Spring MVC, Spring Validation, Spring Data JPA"
                 topics = component "Модуль тем" "Управляет темами экзаменов и сохраняет темы, полученные при импорте билетов" "Spring MVC, Spring Validation, Spring Data JPA"
-                ticketImport = component "Модуль импорта билетов" "Читает загруженные файлы, извлекает темы, передаёт их на сохранение" "Spring MVC"
+                ticketImport = component "Модуль импорта билетов" "Извлекает текст из загруженных файлов, запрашивает у AI список тем и передаёт его на сохранение" "Spring MVC"
                 selfAssessment = component "Модуль самооценки знаний" "Проверяет и сохраняет самооценки учащегося по темам" "Spring MVC, Spring Validation, Spring Data JPA"
                 availability = component "Модуль учёта доступного времени" "Проверяет и сохраняет дни и часы, выделенные на подготовку" "Spring MVC, Spring Validation, Spring Data JPA"
                 planning = component "Модуль планирования подготовки" "Запрашивает у AI создание или пересчёт расписания, и сохраняет план" "Spring MVC, Spring Data JPA"
@@ -26,15 +26,22 @@ workspace "StudyHelper" {
             tags "External"
         }
 
+        emailService = softwareSystem "Почтовый сервис" "Внешний сервис доставки писем" {
+            tags "External"
+        }
+
         student -> studyHelper "Использует"
         studyHelper -> aiAgent "Отправляет запросы для AI-функций и получает результаты"
+        studyHelper -> emailService "Запрашивает отправку письма для восстановления пароля"
+        emailService -> student "Отправляет письмо со ссылкой для сброса пароля"
 
         student -> frontend "Использует"
         frontend -> backend "Вызывает API, передаёт JWT в защищённых запросах" "HTTPS"
         backend -> database "Читает и сохраняет данные"
         backend -> aiAgent "Отправляет запросы для AI-функций и получает результаты"
+        backend -> emailService "Запрашивает отправку письма для восстановления пароля"
 
-        frontend -> auth "Отправляет данные регистрации и входа, получает JWT при входе" "HTTPS"
+        frontend -> auth "Отправляет данные регистрации и входа, получает JWT, запрашивает восстановление пароля" "HTTPS"
         frontend -> exams "Запрашивает список экзаменов, отправляет названия и даты экзаменов" "HTTPS + JWT"
         frontend -> topics "Запрашивает темы выбранного экзамена, отправляет данные форм тем" "HTTPS + JWT"
         frontend -> ticketImport "Загружает файл с билетами для выбранного экзамена" "HTTPS + JWT"
@@ -45,7 +52,8 @@ workspace "StudyHelper" {
         frontend -> notes "Запрашивает конспекты и отправляет их текст" "HTTPS + JWT"
         frontend -> testing "Запрашивает вопросы теста и отправляет ответы" "HTTPS + JWT"
 
-        auth -> database "Сохраняет и читает учётные записи" "JDBC"
+        auth -> database "Читает и сохраняет учётные записи и данные токенов сброса пароля" "JDBC"
+        auth -> emailService "Передаёт email получателя и ссылку для сброса пароля"
         exams -> database "Читает и сохраняет экзамены" "JDBC"
         topics -> database "Читает и сохраняет темы экзаменов" "JDBC"
         selfAssessment -> database "Читает и сохраняет самооценки" "JDBC"
@@ -56,7 +64,8 @@ workspace "StudyHelper" {
         testing -> database "Сохраняет результаты тестов" "JDBC"
 
         topics -> exams "Проверяет, что экзамен принадлежит учащемуся"
-        ticketImport -> topics "Передаёт извлечённые темы для добавления к экзамену"
+        ticketImport -> aiIntegration "Передаёт текст билетов и запрашивает список тем"
+        ticketImport -> topics "Передаёт темы для сохранения в экзамене"
         selfAssessment -> topics "Проверяет доступ к теме перед сохранением оценки"
         planning -> exams "Получает даты экзаменов"
         planning -> topics "Получает список тем для экзаменов"
@@ -67,7 +76,7 @@ workspace "StudyHelper" {
         testing -> topics "Получает данные выбранной темы"
         planning -> aiIntegration "Запрашивает новый план или пересчёт после пропусков"
         testing -> aiIntegration "Запрашивает вопросы для теста по теме"
-        aiIntegration -> aiAgent "Отправляет запросы на планирование и генерацию вопросов"
+        aiIntegration -> aiAgent "Запрашивает планирование, генерацию вопросов и извлечение тем из текста билетов"
     }
 
     views {
@@ -91,7 +100,7 @@ workspace "StudyHelper" {
 
         component backend "BackendComponents" {
             title "StudyHelper"
-            include frontend auth exams topics ticketImport selfAssessment availability planning progress notes testing aiIntegration database aiAgent
+            include frontend auth exams topics ticketImport selfAssessment availability planning progress notes testing aiIntegration database aiAgent emailService
             autoLayout lr
             properties {
                 "structurizr.metadata" "false"
